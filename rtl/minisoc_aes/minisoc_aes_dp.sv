@@ -7,6 +7,7 @@ module minisoc_aes_dp (
   input  logic [127:0] cipher_key,
   input  logic [127:0] inverse_cipher_key,
 
+  output logic         done,
   output logic [127:0] cipher_text
 );
 
@@ -38,7 +39,7 @@ module minisoc_aes_dp (
   assign inv_mix_columns_in = after_inv_shift_rows ^ current_key;
   minisoc_aes_inv_mix_columns u_inv_mix_columns(.state(inv_mix_columns_in), .new_state(after_inv_mix_columns));
 
-  assign rcon_index = round_cnt - 4'd1;
+  assign rcon_index = (!decrypt) ? round_cnt : 4'd9 - round_cnt;
   minisoc_aes_key_exp u_key_exp(
     .key(current_key),
     .index(rcon_index),
@@ -52,12 +53,14 @@ module minisoc_aes_dp (
       current_text  <= 128'd0;
       current_key   <= 128'd0;
       round_cnt     <= 4'd0;
+      done          <= 1'b0;
     end
     else begin
       current_state <= next_state;
       current_text  <= next_text;
       current_key   <= next_key;
       round_cnt     <= next_round_cnt;
+      done          <= next_done;
     end
   end
 
@@ -66,12 +69,14 @@ module minisoc_aes_dp (
     next_text         = current_text;
     next_key          = current_key;
     next_round_cnt    = round_cnt;
+    next_done         = done;
 
     unique case (current_state)
       IDLE: begin
-        if (!start) begin
+        if (start) begin
           next_state = START;
-          next_key = cipher_key;
+          next_key   = (!decrypt) ? cipher_key : inverse_cipher_key;
+          next_done  = 1'b0;
         end
       end
 
@@ -92,7 +97,7 @@ module minisoc_aes_dp (
           next_text = after_inv_mix_columns;
 
         next_key       = key_exp_out;
-        next_round_cnt = round_cnt + 1'b1;
+        next_round_cnt = round_cnt + 4'd1;
       end
 
       LAST_ROUND: begin
@@ -103,13 +108,14 @@ module minisoc_aes_dp (
         else
           next_text = inv_mix_columns_in;
 
-        next_key       = 1'b0;
+        next_key       = 128'b0;
         next_round_cnt = 4'd0;
+        next_done      = 1'b1;
       end
 
       default:
         next_state = IDLE;
     endcase
   end
-  
+
 endmodule
